@@ -107,6 +107,12 @@ struct CaseReader {
             auto& n = output.numerics;
             require(bool(row >> n.step >> n.output >> n.end >> n.relative_tolerance >> n.iterations),
                     "expected step, output interval, end time, relative tolerance, iteration limit");
+        } else if (tag == "refine") {
+            global(tag);
+            Refinement refinement{};
+            require(bool(row >> refinement.at >> refinement.nx >> refinement.ny),
+                    "expected switch time, nx and ny");
+            output.refinement = refinement;
         } else if (tag == "tile") {
             require(output.phases.empty(), "tiles must precede phases");
             Tile tile{read_rect(row), {}};
@@ -123,6 +129,7 @@ struct CaseReader {
         } else if (tag == "phase") {
             Phase phase{};
             require(bool(row >> phase.start), "expected phase start time");
+            require(output.phases.size() < max_phases, "too many phases");
             output.phases.push_back(std::move(phase));
             has_side.fill(false);
         } else if (tag == "side") {
@@ -186,8 +193,21 @@ void validate(const Case& input) {
     require(n.end / std::min(n.step, n.output) <= max_steps / 2, "requested clock exceeds step budget");
     require(interval(n.relative_tolerance, 1e-14, 1e-3) && n.iterations >= 1 && n.iterations <= 20000,
             "invalid linear solver tolerance or iteration limit");
-    require(input.tiles.size() <= 256 && input.probes.size() <= 128 && input.phases.size() <= 4096,
+    require(input.tiles.size() <= 256 && input.probes.size() <= 128 &&
+            input.phases.size() <= max_phases,
             "case exceeds supported counts");
+    if (input.refinement) {
+        const auto& r = *input.refinement;
+        require(r.nx >= 2 && r.ny >= 2 && r.nx <= max_cells / r.ny &&
+                r.nx >= input.nx && r.ny >= input.ny,
+                "refined grid must be at least as fine as the initial grid");
+        require(r.nx > input.nx || r.ny > input.ny, "refined grid repeats the initial grid");
+        require(interval(r.at, 1e-10, 1e7) && r.at > 0. && r.at < n.end,
+                "refinement time must be strictly inside the clock");
+        require(r.at <= n.end - n.step && r.at <= n.end - n.output &&
+                n.end - r.at >= std::min(n.step, n.output),
+                "refinement leaves too little time for the new grid");
+    }
     require(!input.phases.empty() && input.phases.front().start == 0., "first phase must start at zero");
     for (const auto& tile : input.tiles) {
         region_ok(tile.region, input);
@@ -249,7 +269,9 @@ Case read_case(std::istream& stream) {
         }
     }
     require(stream.eof(), "failed to read case");
-    require(parser.singleton.size() == 4, "case needs grid, initial, substrate and clock");
+    require(parser.singleton.count("grid") && parser.singleton.count("initial") &&
+            parser.singleton.count("substrate") && parser.singleton.count("clock"),
+            "case needs grid, initial, substrate and clock");
     validate(parser.output);
     return parser.output;
 }
@@ -261,6 +283,8 @@ void write_case(std::ostream& out, const Case& c) {
     out << "substrate " << c.substrate.conductivity << ' ' << c.substrate.volumetric_capacity << '\n';
     const auto& n = c.numerics;
     out << "clock " << n.step << ' ' << n.output << ' ' << n.end << ' ' << n.relative_tolerance << ' ' << n.iterations << '\n';
+    if (c.refinement)
+        out << "refine " << c.refinement->at << ' ' << c.refinement->nx << ' ' << c.refinement->ny << '\n';
     for (const auto& tile : c.tiles) {
         out << "tile ";
         print_rect(out, tile.region);

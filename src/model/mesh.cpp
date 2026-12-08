@@ -45,6 +45,15 @@ Face face_at(Edge edge, std::size_t cell, double conductivity, double area,
 
 Mesh::Mesh(const Case& input)
     : nx(input.nx), ny(input.ny), dx(0), dy(0), thickness(input.thickness) {
+    build(input);
+}
+
+Mesh::Mesh(const Case& input, std::size_t fine_nx, std::size_t fine_ny)
+    : nx(fine_nx), ny(fine_ny), dx(0), dy(0), thickness(input.thickness) {
+    build(input);
+}
+
+void Mesh::build(const Case& input) {
     validate(input);
     dx = input.width / double(nx);
     dy = input.height / double(ny);
@@ -174,6 +183,66 @@ std::array<double, 4> Mesh::face_power(const Field& field, const Forcing& forcin
     for (std::size_t i = 0; i < flows.size(); ++i)
         flows[i] = edges[i].get();
     return flows;
+}
+
+Field resample(const Mesh& coarse, const Mesh& fine, const Field& field) {
+    if (field.size() != coarse.size())
+        throw std::invalid_argument("resampling field size mismatch");
+    if (!(std::abs(coarse.dx * double(coarse.nx) - fine.dx * double(fine.nx)) <= 1e-12 &&
+          std::abs(coarse.dy * double(coarse.ny) - fine.dy * double(fine.ny)) <= 1e-12 &&
+          std::abs(coarse.thickness - fine.thickness) <= 1e-12))
+        throw std::invalid_argument("resampling grids cover different plates");
+
+    // Every coarse cell is split along fine-cell edges. Each fragment carries
+    // the coarse cell's heat per unit volume, so summing fragments per fine
+    // cell conserves total heat bit-for-bit up to summation rounding.
+    const double coarse_volume = coarse.dx * coarse.dy * coarse.thickness;
+    Field energy(fine.size(), 0.);
+    Field weight(fine.size(), 0.);
+    for (std::size_t cy = 0; cy < coarse.ny; ++cy) {
+        const double y0 = double(cy) * coarse.dy, y1 = y0 + coarse.dy;
+        const std::size_t fy0 = std::min(fine.ny - 1, static_cast<std::size_t>(std::floor(y0 / fine.dy)));
+        const std::size_t fy1 = std::min(fine.ny, static_cast<std::size_t>(std::ceil(y1 / fine.dy)));
+        for (std::size_t cx = 0; cx < coarse.nx; ++cx) {
+            const double x0 = double(cx) * coarse.dx, x1 = x0 + coarse.dx;
+            const std::size_t fx0 = std::min(fine.nx - 1, static_cast<std::size_t>(std::floor(x0 / fine.dx)));
+            const std::size_t fx1 = std::min(fine.nx, static_cast<std::size_t>(std::ceil(x1 / fine.dx)));
+            const auto source = coarse.cell(cx, cy);
+            const double value = field[source];
+            for (std::size_t fy = fy0; fy < fy1; ++fy) {
+                const double oy = std::min(y1, double(fy + 1) * fine.dy)
+                                - std::max(y0, double(fy) * fine.dy);
+                if (!(oy > 0.)) continue;
+                for (std::size_t fx = fx0; fx < fx1; ++fx) {
+                    const double ox = std::min(x1, double(fx + 1) * fine.dx)
+                                    - std::max(x0, double(fx) * fine.dx);
+                    if (!(ox > 0.)) continue;
+                    const auto index = fine.cell(fx, fy);
+                    const double area = ox * oy;
+                    // Weight by the fine cell's own capacity so a uniform
+                    // temperature field is reproduced on any material raster.
+                    energy[index] += value * area * (fine.mass[index] / coarse_volume);
+                    weight[index] += area * (fine.mass[index] / coarse_volume);
+                }
+            }
+        }
+    }
+    Field result(fine.size(), 0.);
+    for (std::size_t i = 0; i < fine.size(); ++i) {
+        if (!(weight[i] > 0.) || !std::isfinite(energy[i]))
+            throw std::runtime_error("resampling left an uncovered fine cell");
+        result[i] = energy[i] / weight[i];
+    }
+    Sum before, after, total_mass;
+    before.add(coarse.energy(field));
+    for (std::size_t i = 0; i < fine.size(); ++i) {
+        after.add(fine.mass[i] * result[i]);
+        total_mass.add(fine.mass[i]);
+    }
+    const double deficit = (before.get() - after.get()) / total_mass.get();
+    if (std::isfinite(deficit) && std::abs(deficit) > 0.)
+        for (double& value : result) value += deficit;
+    return result;
 }
 
 } // namespace thermal

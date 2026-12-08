@@ -36,7 +36,7 @@ target_link_libraries(coldplate PRIVATE thermal_core)
 
 include(CTest)
 if(BUILD_TESTING)
-  foreach(suite model reference operations)
+  foreach(suite model reference operations refinement)
     add_executable(test_${suite} tests/${suite}.cpp)
     target_link_libraries(test_${suite} PRIVATE thermal_core)
     add_test(NAME ${suite} COMMAND test_${suite})
@@ -44,6 +44,7 @@ if(BUILD_TESTING)
   add_test(NAME cli_scenario COMMAND ${CMAKE_COMMAND}
     -DTOOL=$<TARGET_FILE:coldplate>
     -DCASE_FILE=${CMAKE_CURRENT_SOURCE_DIR}/examples/commissioning.plate
+    -DREFINE_FILE=${CMAKE_CURRENT_SOURCE_DIR}/examples/refined.plate
     -DWORK=${CMAKE_CURRENT_BINARY_DIR}/cli-fixture
     -DENFORCE_RSS=$<NOT:$<BOOL:${THERMAL_ASAN}>>
     -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli.cmake)

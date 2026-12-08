@@ -70,6 +70,9 @@ void write_plan(std::ostream& out, const Case& input, const LayoutSummary& summa
         << "cell_capacity_j_per_k " << summary.smallest_capacity << ' ' << summary.largest_capacity << '\n'
         << "conductivity_w_per_mk " << summary.lowest_k << ' ' << summary.highest_k << '\n'
         << "planned_total_load_j " << summary.total_planned_heat << '\n';
+    if (input.refinement)
+        out << "refine_at_s " << input.refinement->at
+            << " refined_grid " << input.refinement->nx << ' ' << input.refinement->ny << '\n';
     out << "phase,start_s,end_s,load_w,mapped_w,limiting_cell,"
            "max_diagonal_per_capacity_hz,suggested_step_s,west_in_w,east_in_w,south_in_w,north_in_w"
            ",west_faces,east_faces,south_faces,north_faces\n";

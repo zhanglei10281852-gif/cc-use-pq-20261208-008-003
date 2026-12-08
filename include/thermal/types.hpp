@@ -2,6 +2,7 @@
 #include <array>
 #include <cstddef>
 #include <iosfwd>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -58,12 +59,21 @@ struct Numerics {
     std::size_t iterations = 400;
 };
 
+// Optional refinement of the plate onto a finer rectangular grid part-way
+// through the clock. Both grids share the physical coordinate system; only the
+// cell discretization changes.
+struct Refinement {
+    double at = 0;
+    std::size_t nx = 0, ny = 0;
+};
+
 struct Case {
     std::size_t nx = 0, ny = 0;
     double width = 0, height = 0, thickness = 0;
     double initial = 0;
     Material substrate{};
     Numerics numerics{};
+    std::optional<Refinement> refinement;
     std::vector<Tile> tiles;
     std::vector<Phase> phases;
     std::vector<Probe> probes;
@@ -71,6 +81,7 @@ struct Case {
 
 constexpr std::size_t max_cells = 1024 * 1024;
 constexpr std::size_t max_steps = 2000000;
+constexpr std::size_t max_phases = 4096;
 
 double overlap(Rect a, Rect b);
 const char* name(Edge edge);

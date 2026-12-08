@@ -33,15 +33,36 @@ Monitor::Monitor(const Mesh& mesh, const std::vector<Probe>& probes) {
     for (const auto& probe : probes) {
         Sensor sensor;
         sensor.ceiling = probe.ceiling;
+        const auto& r = probe.region;
+        const double x0 = std::max(r.x0, 0.), x1 = std::min(r.x1, double(mesh.nx) * mesh.dx);
+        const double y0 = std::max(r.y0, 0.), y1 = std::min(r.y1, double(mesh.ny) * mesh.dy);
+        if (!(x1 > x0 && y1 > y0)) throw std::runtime_error("empty probe footprint");
+        // Only cells that can overlap the probe are visited: the footprint is
+        // bounded by its rectangle rather than the whole plate, which keeps a
+        // probe over a refined grid cheap in memory and time.
+        const auto first_y = std::min(mesh.ny - 1, static_cast<std::size_t>(std::floor(y0 / mesh.dy)));
+        const auto last_y = std::min(mesh.ny, static_cast<std::size_t>(std::ceil(y1 / mesh.dy)));
+        const auto first_x = std::min(mesh.nx - 1, static_cast<std::size_t>(std::floor(x0 / mesh.dx)));
+        const auto last_x = std::min(mesh.nx, static_cast<std::size_t>(std::ceil(x1 / mesh.dx)));
         Sum area;
-        for (std::size_t i = 0; i < mesh.size(); ++i) {
-            const double fragment = overlap(mesh.bounds(i), probe.region);
-            if (fragment <= 0.) continue;
-            // Fix a global bound before inserting, even if probes coincide.
-            if (++occupied > 3 * max_cells)
-                throw std::runtime_error("probe footprint exceeds shared memory budget");
-            sensor.footprint.emplace_back(i, fragment);
-            area.add(fragment);
+        sensor.footprint.reserve(std::max<std::size_t>(1, (last_y - first_y) * (last_x - first_x)));
+        for (std::size_t y = first_y; y < last_y; ++y) {
+            const double cy0 = std::max(y0, double(y) * mesh.dy);
+            const double cy1 = std::min(y1, double(y + 1) * mesh.dy);
+            const double height = cy1 - cy0;
+            if (!(height > 0.)) continue;
+            for (std::size_t x = first_x; x < last_x; ++x) {
+                const double cx0 = std::max(x0, double(x) * mesh.dx);
+                const double cx1 = std::min(x1, double(x + 1) * mesh.dx);
+                const double width = cx1 - cx0;
+                if (!(width > 0.)) continue;
+                const double fragment = width * height;
+                sensor.footprint.emplace_back(mesh.cell(x, y), fragment);
+                area.add(fragment);
+                // Fixed global bound before inserting, even if probes coincide.
+                if (++occupied > 3 * max_cells)
+                    throw std::runtime_error("probe footprint exceeds shared memory budget");
+            }
         }
         sensor.size = area.get();
         if (sensor.size <= 0.) throw std::runtime_error("empty probe footprint");

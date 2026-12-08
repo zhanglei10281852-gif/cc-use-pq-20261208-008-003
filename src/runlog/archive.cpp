@@ -123,7 +123,8 @@ void write_state(std::ostream& out, const Run& run) {
     Writer writer(out);
     writer.row([&](auto& row) { row << "coldplate 1 " << case_key(run.config()); });
     writer.row([&](auto& row) {
-        row << "at " << s.ordinal << ' ' << s.time << ' ' << s.field.size() << ' ' << s.probes.size();
+        row << "at " << s.ordinal << ' ' << s.time << ' ' << s.field.size() << ' ' << s.probes.size()
+            << ' ' << s.grid << ' ' << s.remap_step;
     });
     writer.row([&](auto& row) {
         const auto& a = s.balance;
@@ -177,10 +178,17 @@ State read_checkpoint(std::istream& in, const Case& input) {
     State state;
     std::size_t cells = 0, probes = 0;
     auto at = reader.row("at");
-    at >> state.ordinal >> state.time >> cells >> probes;
+    at >> state.ordinal >> state.time >> cells >> probes >> state.grid >> state.remap_step;
     Reader::tail(at);
-    if (cells != input.nx * input.ny || probes != input.probes.size())
+    std::size_t expected_cells = input.nx * input.ny;
+    if (input.refinement && state.grid == 1)
+        expected_cells = input.refinement->nx * input.refinement->ny;
+    else if (state.grid != 0)
+        throw std::runtime_error("checkpoint grid flag out of range");
+    if (cells != expected_cells || probes != input.probes.size())
         throw std::runtime_error("checkpoint dimensions differ");
+    if (state.grid == 0 && state.remap_step != 0.)
+        throw std::runtime_error("checkpoint old grid carries switch heat");
 
     auto heat = reader.row("audit");
     auto& a = state.balance;

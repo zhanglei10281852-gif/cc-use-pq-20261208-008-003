@@ -20,6 +20,9 @@ struct Forcing {
 class Mesh {
 public:
     explicit Mesh(const Case& input);
+    // Rectangular grid defined by its own counts on the same physical plate.
+    // The case supplies plate size, substrate, tiles and thickness.
+    Mesh(const Case& input, std::size_t nx, std::size_t ny);
     std::size_t size() const noexcept { return mass.size(); }
     std::size_t cell(std::size_t x, std::size_t y) const noexcept { return y * nx + x; }
     Rect bounds(std::size_t index) const;
@@ -36,7 +39,13 @@ public:
     Field north;
     Field diagonal;
 private:
+    void build(const Case& input);
     void assemble();
 };
+
+// Conservative re-sampling of a cell-centred temperature field between two
+// rectangular grids over the same plate. Total heat is preserved to
+// floating-point rounding and a uniform field stays uniform.
+Field resample(const Mesh& coarse, const Mesh& fine, const Field& field);
 
 } // namespace thermal

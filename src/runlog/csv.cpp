@@ -7,8 +7,8 @@
 namespace thermal {
 
 void write_header(std::ostream& out, const Case& c) {
-    out << "frame,second,phase,min_c,max_c,hot_cell,energy_j,stored_delta_j,load_j"
-           ",west_j,east_j,south_j,north_j,signed_step_balance_j,field_balance_j"
+    out << "frame,second,phase,grid_nx,grid_ny,min_c,max_c,hot_cell,energy_j,stored_delta_j,load_j"
+           ",west_j,east_j,south_j,north_j,signed_step_balance_j,switch_heat_j,field_balance_j"
            ",max_step_balance_j,steps,total_pcg_iterations,max_pcg_iterations,max_pcg_residual";
     for (const auto& p : c.probes)
         out << ',' << p.name << "_c," << p.name << "_min_c," << p.name << "_max_c,"
@@ -22,11 +22,12 @@ void write_frame(std::ostream& out, const Frame& frame, const State& state) {
         throw std::logic_error("frame does not describe supplied state");
     out << std::setprecision(std::numeric_limits<double>::max_digits10)
         << frame.ordinal << ',' << frame.time << ',' << frame.stage << ','
+        << frame.grid_nx << ',' << frame.grid_ny << ','
         << frame.extrema.low << ',' << frame.extrema.high << ',' << frame.extrema.hottest
         << ',' << frame.energy << ',' << b.stored << ',' << b.load;
     for (double edge : b.edges)
         out << ',' << edge;
-    out << ',' << b.signed_error << ',' << frame.recomputed_balance
+    out << ',' << b.signed_error << ',' << frame.switch_j << ',' << frame.recomputed_balance
         << ',' << b.largest_step_error << ',' << b.steps << ',' << b.iterations
         << ',' << b.max_iterations << ',' << b.worst_residual;
     for (const auto& p : state.probes) {
